@@ -1,0 +1,46 @@
+name: Build Color Pedal (Mac)
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Find project folder
+        id: find
+        run: |
+          DIR=$(dirname "$(find . -name CMakeLists.txt -ipath '*pedal*' -not -path './build/*' | head -1)")
+          if [ -z "$DIR" ] || [ "$DIR" = "." ]; then DIR=$(dirname "$(find . -maxdepth 3 -name CMakeLists.txt | head -1)"); fi
+          echo "dir=$DIR" >> $GITHUB_OUTPUT
+          echo "Project in: $DIR"
+
+      - name: Configure (Intel + Apple Silicon)
+        run: cmake -S "${{ steps.find.outputs.dir }}" -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+
+      - name: Build
+        run: cmake --build build --config Release -- -quiet
+
+      - name: Package
+        run: |
+          mkdir -p out
+          A=build/ColorPedal_artefacts/Release
+          cp -R "$A/Standalone/Color Pedal.app" out/
+          cp -R "$A/AU/Color Pedal.component" out/
+          cp -R "$A/VST3/Color Pedal.vst3" out/
+          for f in out/*; do codesign --force --deep -s - "$f"; done
+          cat > out/КАК_УСТАНОВИТЬ.txt <<'TXT'
+          1) Color Pedal.app — отдельная программа. Перетащи в «Программы». Первый запуск: правый клик → Открыть.
+          2) Плагин для GarageBand / Logic: Color Pedal.component → ~/Library/Audio/Plug-Ins/Components/
+          3) Плагин VST3 (Ableton, Reaper и др.): Color Pedal.vst3 → ~/Library/Audio/Plug-Ins/VST3/
+          Если macOS ругается: в Терминале  xattr -cr "путь к файлу"
+          TXT
+          ditto -c -k --sequesterRsrc out ColorPedal-mac.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ColorPedal-mac
+          path: ColorPedal-mac.zip
